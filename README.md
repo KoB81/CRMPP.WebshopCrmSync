@@ -161,16 +161,3 @@ Additional deployment resources:
 | Proxy | Caddy (automatic TLS) |
 | Containers | Docker + Docker Compose |
 | Deployment | Railway / Render / VPS |
-
----
-
-## Project Phases
-
-- **Phase 1** — Solution structure and domain modeling ✅
-- **Phase 2** — Mock Systems API (webshop + CRM simulation) ✅
-- **Phase 3** — Synchronization Worker (orders, refunds, customer normalization) ✅
-- **Phase 4** — Duplicate detection and customer identity normalization ✅
-- **Phase 5** — CRM synchronization and lifecycle stage management ✅
-- **Phase 6** — Reporting layer (9 API endpoints, daily/monthly aggregates, CSV export) ✅
-- **Phase 7** — Operational dashboard (Next.js 15, 9 pages, live data) ✅
-- **Phase 8** — Production deployment (Dockerfiles, Caddy, backups, deployment docs) ✅

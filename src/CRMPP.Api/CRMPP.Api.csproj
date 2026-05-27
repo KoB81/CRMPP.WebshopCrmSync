@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <AssemblyName>CRMPP.Api</AssemblyName>
+    <RootNamespace>CRMPP.Api</RootNamespace>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>crmpp-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" Version="8.0.2" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.3.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CRMPP.Application\CRMPP.Application.csproj" />
+    <ProjectReference Include="..\CRMPP.Infrastructure\CRMPP.Infrastructure.csproj" />
+    <ProjectReference Include="..\CRMPP.Services\CRMPP.Services.csproj" />
+  </ItemGroup>
+
+</Project>

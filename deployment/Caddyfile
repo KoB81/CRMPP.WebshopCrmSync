@@ -1,0 +1,67 @@
+# =============================================================================
+# Hamarix — Caddy Reverse Proxy Configuration
+# =============================================================================
+# Caddy automatically provisions TLS certificates via Let's Encrypt.
+# Replace yourdomain.com with your actual domain.
+#
+# Option A: Subdomains (recommended — cleaner API/dashboard separation)
+# Option B: Single domain with path prefix (simpler DNS setup)
+#
+# This file uses Option A. See below for Option B.
+# =============================================================================
+
+# ── Dashboard (Option A: subdomain) ──────────────────────────────────────────
+dashboard.yourdomain.com {
+    reverse_proxy hamarix-dashboard:3000
+}
+
+# ── API (Option A: subdomain) ─────────────────────────────────────────────────
+api.yourdomain.com {
+    reverse_proxy hamarix-api:8080
+
+    # Optional: restrict /health to internal only
+    # handle /health {
+    #     respond 404
+    # }
+}
+
+
+# =============================================================================
+# Option B — Single domain with path prefix
+# (Use this instead of Option A if you only have one domain)
+# =============================================================================
+# yourdomain.com {
+#     # API requests (proxied to backend, /api prefix preserved)
+#     handle /api/* {
+#         reverse_proxy hamarix-api:8080
+#     }
+#
+#     handle /health {
+#         reverse_proxy hamarix-api:8080
+#     }
+#
+#     # Everything else goes to the dashboard
+#     handle {
+#         reverse_proxy hamarix-dashboard:3000
+#     }
+# }
+#
+# If using Option B, set in .env:
+#   API_PUBLIC_URL=https://yourdomain.com
+#   DASHBOARD_URL=https://yourdomain.com
+# And update next.config.ts basePath if needed.
+# =============================================================================
+
+
+# ── Local HTTPS (development only — no real certificates) ────────────────────
+# To test with local HTTPS using Caddy:
+#
+# localhost:8443 {
+#     tls internal
+#     reverse_proxy hamarix-api:8080
+# }
+#
+# localhost:3443 {
+#     tls internal
+#     reverse_proxy hamarix-dashboard:3000
+# }

@@ -1,0 +1,106 @@
+﻿services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: crmpp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:-crmpp_operational}
+      POSTGRES_USER:     ${POSTGRES_USER:-crmpp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # init.sql runs once on first boot (creates full schema)
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crmpp} -d ${POSTGRES_DB:-crmpp_operational}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Mock Webshop + CRM APIs ─────────────────────────────────────────────────
+  crmpp-mocksystems:
+    build:
+      context: ./src/CRMPP.MockSystems
+      dockerfile: Dockerfile
+    container_name: crmpp-mocksystems
+    restart: unless-stopped
+    ports:
+      - "5100:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+
+  # ── Operational API ─────────────────────────────────────────────────────────
+  crmpp-api:
+    build:
+      context: .
+      dockerfile: src/CRMPP.Api/Dockerfile
+    container_name: crmpp-api
+    restart: unless-stopped
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: >-
+        Host=postgres;Database=${POSTGRES_DB:-crmpp_operational};
+        Username=${POSTGRES_USER:-crmpp};Password=${POSTGRES_PASSWORD:-changeme}
+      WebshopApi__BaseUrl: "http://crmpp-mocksystems:8080"
+      CrmApi__BaseUrl:     "http://crmpp-mocksystems:8080"
+      Cors__AllowedOrigins__0: "http://localhost:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      crmpp-mocksystems:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── Sync Worker ─────────────────────────────────────────────────────────────
+  crmpp-syncworker:
+    build:
+      context: .
+      dockerfile: src/CRMPP.SyncWorker/Dockerfile
+    container_name: crmpp-syncworker
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__DefaultConnection: >-
+        Host=postgres;Database=${POSTGRES_DB:-crmpp_operational};
+        Username=${POSTGRES_USER:-crmpp};Password=${POSTGRES_PASSWORD:-changeme}
+      WebshopApi__BaseUrl: "http://crmpp-mocksystems:8080"
+      CrmApi__BaseUrl:     "http://crmpp-mocksystems:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      crmpp-mocksystems:
+        condition: service_started
+      crmpp-api:
+        condition: service_healthy
+
+  # ── Next.js Dashboard ───────────────────────────────────────────────────────
+  crmpp-dashboard:
+    build:
+      context: ./dashboard/crmpp-dashboard
+      dockerfile: Dockerfile
+    container_name: crmpp-dashboard
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: "http://localhost:5000"
+      API_URL:             "http://crmpp-api:8080"
+    depends_on:
+      crmpp-api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

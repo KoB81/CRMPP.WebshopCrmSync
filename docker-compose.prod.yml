@@ -1,0 +1,136 @@
+﻿# Production Docker Compose — VPS deployment
+# Usage: docker compose -f docker-compose.prod.yml up -d --build
+#
+# Prerequisites:
+#   1. Copy .env.example to .env and fill in all values
+#   2. Point your domain DNS to this server
+#   3. Review deployment/Caddyfile for domain names
+#
+# First-time database setup:
+#   The init.sql script runs automatically on first postgres container boot.
+#   No additional steps needed.
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: crmpp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB}
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./backups:/backups
+    # No port exposure in production — only accessible within Docker network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Mock Systems (for demo/portfolio deployments only) ──────────────────────
+  # Remove this service in a real client deployment and point
+  # WebshopApi__BaseUrl / CrmApi__BaseUrl to actual external APIs.
+  crmpp-mocksystems:
+    build:
+      context: ./src/CRMPP.MockSystems
+      dockerfile: Dockerfile
+    container_name: crmpp-mocksystems
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS:  "8080"
+    # Not exposed publicly — accessed only by the worker via internal network
+
+  # ── Operational API ─────────────────────────────────────────────────────────
+  crmpp-api:
+    build:
+      context: .
+      dockerfile: src/CRMPP.Api/Dockerfile
+    container_name: crmpp-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS:  "8080"
+      ConnectionStrings__DefaultConnection: >-
+        Host=postgres;Database=${POSTGRES_DB};
+        Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      WebshopApi__BaseUrl: "http://crmpp-mocksystems:8080"
+      CrmApi__BaseUrl:     "http://crmpp-mocksystems:8080"
+      # CORS — set to your dashboard domain
+      Cors__AllowedOrigins__0: "${DASHBOARD_URL}"
+      # Swagger in production — disable unless explicitly needed
+      EnableSwagger: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      crmpp-mocksystems:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ── Sync Worker ─────────────────────────────────────────────────────────────
+  crmpp-syncworker:
+    build:
+      context: .
+      dockerfile: src/CRMPP.SyncWorker/Dockerfile
+    container_name: crmpp-syncworker
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: >-
+        Host=postgres;Database=${POSTGRES_DB};
+        Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      WebshopApi__BaseUrl: "http://crmpp-mocksystems:8080"
+      CrmApi__BaseUrl:     "http://crmpp-mocksystems:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      crmpp-api:
+        condition: service_healthy
+
+  # ── Next.js Dashboard ───────────────────────────────────────────────────────
+  crmpp-dashboard:
+    build:
+      context: ./dashboard/crmpp-dashboard
+      dockerfile: Dockerfile
+    container_name: crmpp-dashboard
+    restart: unless-stopped
+    environment:
+      # Public URL used by the browser to call the API directly
+      NEXT_PUBLIC_API_URL: "${API_PUBLIC_URL}"
+      # Internal URL used by Next.js server components inside Docker network
+      API_URL: "http://crmpp-api:8080"
+    depends_on:
+      crmpp-api:
+        condition: service_healthy
+
+  # ── Caddy Reverse Proxy (TLS termination + routing) ─────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: crmpp-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    volumes:
+      - ./deployment/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - crmpp-dashboard
+      - crmpp-api
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
